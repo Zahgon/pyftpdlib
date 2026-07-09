@@ -1,60 +1,4 @@
-# Copyright (C) 2007 Giampaolo Rodola' <g.rodola@gmail.com>.
-# Use of this source code is governed by MIT license that can be
-# found in the LICENSE file.
 
-"""
-A specialized IO loop on top of asyncore adding support for epoll()
-on Linux and kqueue() and OSX/BSD, dramatically increasing performances
-offered by base asyncore module.
-
-poll() and select() loops are also reimplemented and are an order of
-magnitude faster as they support fd un/registration and modification.
-
-This module is not supposed to be used directly unless you want to
-include a new dispatcher which runs within the main FTP server loop,
-in which case:
-  __________________________________________________________________
- |                      |                                           |
- | INSTEAD OF           | ...USE:                                   |
- |______________________|___________________________________________|
- |                      |                                           |
- | asyncore.dispacher   | Acceptor (for servers)                    |
- | asyncore.dispacher   | Connector (for clients)                   |
- | asynchat.async_chat  | AsyncChat (for a full duplex connection ) |
- | asyncore.loop        | FTPServer.server_forever()                |
- |______________________|___________________________________________|
-
-asyncore.dispatcher_with_send is not supported, same for "map" argument
-for asyncore.loop and asyncore.dispatcher and asynchat.async_chat
-constructors.
-
-Follows a server example:
-
-import socket
-from pyftpdlib.ioloop import IOLoop, Acceptor, AsyncChat
-
-class Handler(AsyncChat):
-
-    def __init__(self, sock):
-        AsyncChat.__init__(self, sock)
-        self.push('200 hello\r\n')
-        self.close_when_done()
-
-class Server(Acceptor):
-
-    def __init__(self, host, port):
-        Acceptor.__init__(self)
-        self.create_socket(socket.AF_INET, socket.SOCK_STREAM)
-        self.set_reuse_addr()
-        self.bind((host, port))
-        self.listen(5)
-
-    def handle_accepted(self, sock, addr):
-        Handler(sock)
-
-server = Server('localhost', 2121)
-IOLoop.instance().loop()
-"""
 
 import errno
 import heapq
@@ -82,7 +26,6 @@ timer = getattr(time, "monotonic", time.time)
 _read = asyncore.read
 _write = asyncore.write
 
-# These errnos indicate that a connection has been abruptly terminated.
 _ERRNOS_DISCONNECTED = {
     errno.ECONNRESET,
     errno.ENOTCONN,
@@ -97,23 +40,16 @@ if hasattr(errno, "WSAECONNRESET"):
 if hasattr(errno, "WSAECONNABORTED"):
     _ERRNOS_DISCONNECTED.add(errno.WSAECONNABORTED)
 
-# These errnos indicate that a non-blocking operation must be retried
-# at a later time.
 _ERRNOS_RETRY = {errno.EAGAIN, errno.EWOULDBLOCK}
 if hasattr(errno, "WSAEWOULDBLOCK"):
     _ERRNOS_RETRY.add(errno.WSAEWOULDBLOCK)
 
 
-# ===================================================================
-# --- scheduler
-# ===================================================================
 
 
 class _Scheduler:
-    """Run the scheduled functions due to expire soonest (if any)."""
 
     def __init__(self):
-        # the heap used for the scheduled tasks
         self._tasks = []
         self._cancellations = 0
 
@@ -142,9 +78,6 @@ class _Scheduler:
             except Exception:
                 logger.error(traceback.format_exc())
 
-        # remove cancelled tasks and re-heapify the queue if the
-        # number of cancelled tasks is more than the half of the
-        # entire queue
         if self._cancellations > 512 and self._cancellations > (
             len(self._tasks) >> 1
         ):
@@ -184,7 +117,6 @@ class _Scheduler:
 
 
 class _CallLater:
-    """Container object which instance is returned by ioloop.call_later()."""
 
     __slots__ = (
         "_args",
@@ -210,7 +142,6 @@ class _CallLater:
         self._errback = kwargs.pop("_errback", None)
         self._sched = kwargs.pop("_scheduler")
         self._repush = False
-        # seconds from the epoch at which to call the function
         if not seconds:
             self.timeout = 0
         else:
@@ -259,10 +190,7 @@ class _CallLater:
             self._post_call(exc)
 
     def reset(self):
-        """Reschedule this call resetting the current countdown."""
-        assert not self.cancelled, "already cancelled"
-        self.timeout = timer() + self._delay
-        self._repush = True
+        pass
 
     def cancel(self):
         """Unschedule this call."""
@@ -273,7 +201,6 @@ class _CallLater:
 
 
 class _CallEvery(_CallLater):
-    """Container object which instance is returned by IOLoop.call_every()."""
 
     def _post_call(self, exc):
         if not self.cancelled:
@@ -285,7 +212,6 @@ class _CallEvery(_CallLater):
 
 
 class _IOLoop:
-    """Base class which will later be referred as IOLoop."""
 
     READ = 1
     WRITE = 2
@@ -323,8 +249,7 @@ class _IOLoop:
 
     @classmethod
     def factory(cls):
-        """Constructs a new IOLoop instance."""
-        return cls()
+        pass
 
     def register(self, fd, instance, events):
         """Register a fd, handled by instance for the given events."""
@@ -359,14 +284,9 @@ class _IOLoop:
         if not _IOLoop._started_once:
             _IOLoop._started_once = True
             if not is_logging_configured():
-                # If we get to this point it means the user hasn't
-                # configured logging. We want to log by default so
-                # we configure logging ourselves so that it will
-                # print to stderr.
                 config_logging()
 
         if blocking:
-            # localize variable access to minimize overhead
             poll = self.poll
             socket_map = self.socket_map
             sched_poll = self.sched.poll
@@ -404,16 +324,13 @@ class _IOLoop:
         return _CallLater(seconds, target, *args, **kwargs)
 
     def call_every(self, seconds, target, *args, **kwargs):
-        """Schedules the given callback to be called periodically."""
-        kwargs["_scheduler"] = self.sched
-        return _CallEvery(seconds, target, *args, **kwargs)
+        pass
 
     def close(self):
         """Closes the IOLoop, freeing any resources used."""
         debug("closing IOLoop", self)
         self.__class__._instance = None
 
-        # free connections
         instances = sorted(self.socket_map.values(), key=lambda x: x._fileno)
         for inst in instances:
             try:
@@ -425,17 +342,12 @@ class _IOLoop:
                 logger.error(traceback.format_exc())
         self.socket_map.clear()
 
-        # free scheduled functions
         self.sched.close()
 
 
-# ===================================================================
-# --- select() - POSIX / Windows
-# ===================================================================
 
 
 class Select(_IOLoop):
-    """select()-based poller."""
 
     def __init__(self):
         _IOLoop.__init__(self)
@@ -488,17 +400,9 @@ class Select(_IOLoop):
             _write(obj)
 
 
-# ===================================================================
-# --- poll() / epoll()
-# ===================================================================
 
 
 class _BasePollEpoll(_IOLoop):
-    """This is common to both poll() (UNIX), epoll() (Linux) and
-    /dev/poll (Solaris) implementations which share almost the same
-    interface.
-    Not supposed to be used directly.
-    """
 
     def __init__(self):
         _IOLoop.__init__(self)
@@ -534,8 +438,6 @@ class _BasePollEpoll(_IOLoop):
             self._poller.modify(fd, events)
         except FileNotFoundError:
             if fd in self.socket_map:
-                # XXX - see:
-                # https://github.com/giampaolo/pyftpdlib/issues/329
                 instance = self.socket_map[fd]
                 self.register(fd, instance, events)
             else:
@@ -548,7 +450,6 @@ class _BasePollEpoll(_IOLoop):
             events = self._poller.poll(timeout)
         except InterruptedError:
             return
-        # localize variable access to minimize overhead
         smap_get = self.socket_map.get
         for fd, event in events:
             inst = smap_get(fd)
@@ -563,14 +464,10 @@ class _BasePollEpoll(_IOLoop):
                     _write(inst)
 
 
-# ===================================================================
-# --- poll() - POSIX
-# ===================================================================
 
 if hasattr(select, "poll"):
 
     class Poll(_BasePollEpoll):
-        """poll() based poller."""
 
         READ = select.POLLIN
         WRITE = select.POLLOUT
@@ -583,27 +480,21 @@ if hasattr(select, "poll"):
             self.register(fd, inst, events)
 
         def poll(self, timeout):
-            # poll() timeout is expressed in milliseconds
             if timeout is not None:
                 timeout = int(timeout * 1000)
             _BasePollEpoll.poll(self, timeout)
 
 
-# ===================================================================
-# --- /dev/poll - Solaris (introduced in python 3.3)
-# ===================================================================
 
 if hasattr(select, "devpoll"):  # pragma: no cover
 
     class DevPoll(_BasePollEpoll):
-        """/dev/poll based poller (introduced in python 3.3)."""
 
         READ = select.POLLIN
         WRITE = select.POLLOUT
         _ERROR = select.POLLERR | select.POLLHUP | select.POLLNVAL
         _poller = select.devpoll
 
-        # introduced in python 3.4
         if hasattr(select.devpoll, "fileno"):
 
             def fileno(self):
@@ -616,12 +507,10 @@ if hasattr(select, "devpoll"):  # pragma: no cover
             self.register(fd, inst, events)
 
         def poll(self, timeout):
-            # /dev/poll timeout is expressed in milliseconds
             if timeout is not None:
                 timeout = int(timeout * 1000)
             _BasePollEpoll.poll(self, timeout)
 
-        # introduced in python 3.4
         if hasattr(select.devpoll, "close"):
 
             def close(self):
@@ -629,14 +518,10 @@ if hasattr(select, "devpoll"):  # pragma: no cover
                 self._poller.close()
 
 
-# ===================================================================
-# --- epoll() - Linux
-# ===================================================================
 
 if hasattr(select, "epoll"):
 
     class Epoll(_BasePollEpoll):
-        """epoll() based poller."""
 
         READ = select.EPOLLIN
         WRITE = select.EPOLLOUT
@@ -652,14 +537,10 @@ if hasattr(select, "epoll"):
             self._poller.close()
 
 
-# ===================================================================
-# --- kqueue() - BSD / OSX
-# ===================================================================
 
 if hasattr(select, "kqueue"):  # pragma: no cover
 
     class Kqueue(_IOLoop):
-        """kqueue() based poller."""
 
         def __init__(self):
             _IOLoop.__init__(self)
@@ -715,19 +596,14 @@ if hasattr(select, "kqueue"):  # pragma: no cover
                     )
                 )
             if events & self.READ or not kevents:
-                # always read when there is not a write
                 kevents.append(
                     select.kevent(
                         fd, filter=select.KQ_FILTER_READ, flags=flags
                     )
                 )
-            # even though control() takes a list, it seems to return
-            # EINVAL on Mac OS X (10.6) when there is more than one
-            # event in the list
             for kevent in kevents:
                 self._kqueue.control([kevent], 0)
 
-        # localize variable access to minimize overhead
         def poll(
             self,
             timeout,
@@ -751,13 +627,6 @@ if hasattr(select, "kqueue"):  # pragma: no cover
                     _read(inst)
                 if kevent.filter == _WRITE:
                     if kevent.flags & _EOF:
-                        # If an asynchronous connection is refused,
-                        # kqueue returns a write event with the EOF
-                        # flag set.
-                        # Note that for read events, EOF may be returned
-                        # before all data has been consumed from the
-                        # socket buffer, so we only check for EOF on
-                        # write events.
                         inst.handle_close()
                     elif inst.writable():
                         _write(inst)
@@ -765,9 +634,6 @@ if hasattr(select, "kqueue"):  # pragma: no cover
                     inst.handle_close()
 
 
-# ===================================================================
-# --- choose the better poller for this platform
-# ===================================================================
 
 if hasattr(select, "epoll"):  # epoll() - Linux
     IOLoop = Epoll
@@ -781,19 +647,10 @@ else:  # select() - POSIX and Windows
     IOLoop = Select
 
 
-# ===================================================================
-# --- asyncore dispatchers
-# ===================================================================
 
-# these are overridden in order to register() and unregister()
-# file descriptors against the new pollers
 
 
 class AsyncChat(asynchat.async_chat):
-    """Same as asynchat.async_chat, only working with the new IO poller
-    and being more clever in avoid registering for read events when
-    it shouldn't.
-    """
 
     def __init__(self, sock=None, ioloop=None):
         self.ioloop = ioloop or IOLoop.instance()
@@ -805,7 +662,6 @@ class AsyncChat(asynchat.async_chat):
         self._tasks = []
         asynchat.async_chat.__init__(self, sock)
 
-    # --- IO loop related methods
 
     def add_channel(self, map=None, events=None):
         assert self._fileno, repr(self._fileno)
@@ -851,7 +707,6 @@ class AsyncChat(asynchat.async_chat):
                 inst=self,
             )
 
-    # --- utils
 
     def call_later(self, seconds, target, *args, **kwargs):
         """Same as self.ioloop.call_later but also cancel()s the
@@ -863,134 +718,19 @@ class AsyncChat(asynchat.async_chat):
         self._tasks.append(callback)
         return callback
 
-    # --- overridden asynchat methods
 
     def connect(self, addr):
         self.modify_ioloop_events(self.ioloop.WRITE)
         asynchat.async_chat.connect(self, addr)
 
     def connect_af_unspecified(self, addr, source_address=None):
-        """Same as connect() but guesses address family from addr.
-        Return the address family just determined.
-        """
-        assert self.socket is None
-        host, port = addr
-        err = "getaddrinfo() returned an empty list"
-        info = socket.getaddrinfo(
-            host,
-            port,
-            socket.AF_UNSPEC,
-            socket.SOCK_STREAM,
-            0,
-            socket.AI_PASSIVE,
-        )
-        for res in info:
-            self.socket = None
-            af, socktype, _proto, _canonname, _sa = res
-            try:
-                self.create_socket(af, socktype)
-                if source_address:
-                    if source_address[0].startswith("::ffff:"):
-                        # In this scenario, the server has an IPv6 socket, but
-                        # the remote client is using IPv4 and its address is
-                        # represented as an IPv4-mapped IPv6 address which
-                        # looks like this ::ffff:151.12.5.65, see:
-                        # https://en.wikipedia.org/wiki/IPv6\
-                        #     IPv4-mapped_addresses
-                        # https://datatracker.ietf.org/doc/html/rfc3493.html#section-3.7
-                        # We truncate the first bytes to make it look like a
-                        # common IPv4 address.
-                        source_address = (
-                            source_address[0][7:],
-                            source_address[1],
-                        )
-                    self.bind(source_address)
-                self.connect((host, port))
-            except OSError as _:
-                err = _
-                if self.socket is not None:
-                    self.socket.close()
-                    self.del_channel()
-                    self.socket = None
-                continue
-            break
-        if self.socket is None:
-            self.del_channel()
-            raise OSError(err)
-        return af
+        pass
 
-    # send() and recv() overridden as a fix around various bugs:
-    # - https://bugs.python.org/issue1736101
-    # - https://github.com/giampaolo/pyftpdlib/issues/104
-    # - https://github.com/giampaolo/pyftpdlib/issues/109
 
-    def send(self, data):
-        try:
-            return self.socket.send(data)
-        except OSError as err:
-            debug(f"call: send(), err: {err}", inst=self)
-            if err.errno in _ERRNOS_RETRY:
-                return 0
-            elif err.errno in _ERRNOS_DISCONNECTED:
-                self.handle_close()
-                return 0
-            else:
-                raise
 
-    def recv(self, buffer_size):
-        try:
-            data = self.socket.recv(buffer_size)
-        except OSError as err:
-            debug(f"call: recv(), err: {err}", inst=self)
-            if err.errno in _ERRNOS_DISCONNECTED:
-                self.handle_close()
-                return b""
-            elif err.errno in _ERRNOS_RETRY:
-                raise _RetryError from err
-            else:
-                raise
-        else:
-            if not data:
-                # a closed connection is indicated by signaling
-                # a read condition, and having recv() return 0.
-                self.handle_close()
-                return b""
-            else:
-                return data
 
-    def handle_read(self):
-        try:
-            asynchat.async_chat.handle_read(self)
-        except _RetryError:
-            # This can be raised by (the overridden) recv().
-            pass
 
-    def initiate_send(self):
-        asynchat.async_chat.initiate_send(self)
-        if not self._closed:
-            # if there's still data to send we want to be ready
-            # for writing, else we're only interested in reading
-            if not self.producer_fifo:
-                wanted = self.ioloop.READ
-            else:
-                # In FTPHandler, we also want to listen for user input
-                # hence the READ. DTPHandler has its own initiate_send()
-                # which will either READ or WRITE.
-                wanted = self.ioloop.READ | self.ioloop.WRITE
-            if self._wanted_io_events != wanted:
-                self.ioloop.modify(self._fileno, wanted)
-                self._wanted_io_events = wanted
-        else:
-            debug(
-                "call: initiate_send(); called with no connection", inst=self
-            )
 
-    def close_when_done(self):
-        if len(self.producer_fifo) == 0:
-            self.handle_close()
-        else:
-            self._closing = True
-            asynchat.async_chat.close_when_done(self)
 
     def close(self):
         if not self._closed:
@@ -1010,102 +750,29 @@ class AsyncChat(asynchat.async_chat):
 
 
 class Connector(AsyncChat):
-    """Same as base AsyncChat and supposed to be used for
-    clients.
-    """
 
     def add_channel(self, map=None, events=None):
         AsyncChat.add_channel(self, map=map, events=self.ioloop.WRITE)
 
 
 class Acceptor(AsyncChat):
-    """Same as base AsyncChat and supposed to be used to
-    accept new connections.
-    """
 
     def add_channel(self, map=None, events=None):
         AsyncChat.add_channel(self, map=map, events=self.ioloop.READ)
 
     def bind_af_unspecified(self, addr):
-        """Same as bind() but guesses address family from addr.
-        Return the address family just determined.
-        """
-        assert self.socket is None
-        host, port = addr
-        if not host:
-            # When using bind() "" is a symbolic name meaning all
-            # available interfaces. People might not know we're
-            # using getaddrinfo() internally, which uses None
-            # instead of "", so we'll make the conversion for them.
-            host = None
-        err = "getaddrinfo() returned an empty list"
-        info = socket.getaddrinfo(
-            host,
-            port,
-            socket.AF_UNSPEC,
-            socket.SOCK_STREAM,
-            0,
-            socket.AI_PASSIVE,
-        )
-        for res in info:
-            self.socket = None
-            self.del_channel()
-            af, socktype, _proto, _canonname, sa = res
-            try:
-                self.create_socket(af, socktype)
-                self.set_reuse_addr()
-                self.bind(sa)
-            except OSError as _:
-                err = _
-                if self.socket is not None:
-                    self.socket.close()
-                    self.del_channel()
-                    self.socket = None
-                continue
-            break
-        if self.socket is None:
-            self.del_channel()
-            raise OSError(err)
-        return af
+        pass
 
     def listen(self, num):
         AsyncChat.listen(self, num)
-        # XXX - this seems to be necessary, otherwise kqueue.control()
-        # won't return listening fd events
         try:
             if isinstance(self.ioloop, Kqueue):
                 self.ioloop.modify(self._fileno, self.ioloop.READ)
         except NameError:
             pass
 
-    def handle_accept(self):
-        try:
-            sock, addr = self.accept()
-        except TypeError:
-            # sometimes accept() might return None, see:
-            # https://github.com/giampaolo/pyftpdlib/issues/91
-            debug("call: handle_accept(); accept() returned None", self)
-            return
-        except OSError as err:
-            # ECONNABORTED might be thrown on *BSD, see:
-            # https://github.com/giampaolo/pyftpdlib/issues/105
-            if err.errno != errno.ECONNABORTED:
-                raise
-            else:
-                debug(
-                    "call: handle_accept(); accept() returned ECONNABORTED",
-                    self,
-                )
-        else:
-            # sometimes addr == None instead of (ip, port) (see issue 104)
-            if addr is not None:
-                self.handle_accepted(sock, addr)
 
-    def handle_accepted(self, sock, addr):
-        sock.close()
-        self.log_info("unhandled accepted event", "warning")
 
-    # overridden for convenience; avoid to reuse address on Windows
     if (os.name in ("nt", "ce")) or (sys.platform == "cygwin"):
 
         def set_reuse_addr(self):

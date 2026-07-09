@@ -1,6 +1,3 @@
-# Copyright (C) 2007 Giampaolo Rodola' <g.rodola@gmail.com>.
-# Use of this source code is governed by MIT license that can be
-# found in the LICENSE file.
 
 import contextlib
 import os
@@ -27,13 +24,6 @@ def memoize(fun):
     positional arguments.
     """
 
-    def wrapper(*args, **kwargs):
-        key = (args, frozenset(sorted(kwargs.items())))
-        try:
-            return cache[key]
-        except KeyError:
-            ret = cache[key] = fun(*args, **kwargs)
-            return ret
 
     cache = {}
     return wrapper
@@ -91,7 +81,6 @@ def strerror(err):
     return str(err)
 
 
-# backport of Python 3.8 socket.has_dualstack_ipv6()
 @memoize
 def has_dualstack_ipv6():
     """Return True if the platform supports creating a SOCK_STREAM socket

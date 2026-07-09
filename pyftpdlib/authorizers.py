@@ -1,21 +1,4 @@
-# Copyright (C) 2007 Giampaolo Rodola' <g.rodola@gmail.com>.
-# Use of this source code is governed by MIT license that can be
-# found in the LICENSE file.
 
-"""An "authorizer" is a class handling authentications and permissions
-of the FTP server. It is used by pyftpdlib.handlers.FTPHandler
-class for:
-
-- verifying user password
-- getting user home directory
-- checking user permissions when a filesystem read/write event occurs
-- changing user when accessing the filesystem
-
-DummyAuthorizer is the main class which handles virtual users.
-
-UnixAuthorizer and WindowsAuthorizer are platform specific and
-interact with UNIX and Windows password database.
-"""
 
 import os
 import warnings
@@ -25,31 +8,12 @@ from .exceptions import AuthorizerError
 
 __all__ = [
     "DummyAuthorizer",
-    # 'BaseUnixAuthorizer', 'UnixAuthorizer',
-    # 'BaseWindowsAuthorizer', 'WindowsAuthorizer',
 ]
 
 
-# ===================================================================
-# --- base class
-# ===================================================================
 
 
 class DummyAuthorizer:
-    """Basic "dummy" authorizer class, suitable for subclassing to
-    create your own custom authorizers.
-
-    An "authorizer" is a class handling authentications and permissions
-    of the FTP server.  It is used inside FTPHandler class for verifying
-    user's password, getting users home directory, checking user
-    permissions when a file read/write event occurs and changing user
-    before accessing the filesystem.
-
-    DummyAuthorizer is the base authorizer, providing a platform
-    independent interface for managing "virtual" FTP users. System
-    dependent authorizers can by written by subclassing this base
-    class and overriding appropriate methods as necessary.
-    """
 
     read_perms = "elr"
     write_perms = "adfmwMT"
@@ -126,43 +90,16 @@ class DummyAuthorizer:
         DummyAuthorizer.add_user(self, "anonymous", "", homedir, **kwargs)
 
     def remove_user(self, username):
-        """Remove a user from the virtual users table."""
-        del self.user_table[username]
+        pass
 
     def override_perm(self, username, directory, perm, recursive=False):
-        """Override permissions for a given directory."""
-        self._check_permissions(username, perm)
-        if not os.path.isdir(directory):
-            raise ValueError(f"no such directory: {directory!r}")
-        directory = os.path.normcase(os.path.realpath(directory))
-        home = os.path.normcase(self.get_home_dir(username))
-        if directory == home:
-            raise ValueError("can't override home directory permissions")
-        if not self._issubpath(directory, home):
-            raise ValueError("path escapes user home directory")
-        self.user_table[username]["operms"][directory] = perm, recursive
+        pass
 
     def validate_authentication(self, username, password, handler):
-        """Raises AuthenticationFailed if supplied username and
-        password don't match the stored credentials, else return
-        None.
-        """
-        msg = "Authentication failed."
-        if not self.has_user(username):
-            if username == "anonymous":
-                msg = "Anonymous access not allowed."
-            raise AuthenticationFailed(msg)
-        if username != "anonymous":
-            if self.user_table[username]["pwd"] != password:
-                raise AuthenticationFailed(msg)
+        pass
 
     def get_home_dir(self, username):
-        """Return the user's home directory.
-        Since this is called during authentication (PASS),
-        AuthenticationFailed can be freely raised by subclasses in case
-        the provided username no longer exists.
-        """
-        return self.user_table[username]["home"]
+        pass
 
     def impersonate_user(self, username, password):
         """Impersonate another user (noop).
@@ -187,42 +124,16 @@ class DummyAuthorizer:
         return username in self.user_table
 
     def has_perm(self, username, perm, path=None):
-        """Whether the user has permission over path (an absolute
-        pathname of a file or a directory).
-
-        Expected perm argument is one of the following letters:
-        "elradfmwMT".
-        """
-        if path is None:
-            return perm in self.user_table[username]["perm"]
-
-        path = os.path.normcase(path)
-        for dir in self.user_table[username]["operms"]:
-            operm, recursive = self.user_table[username]["operms"][dir]
-            if self._issubpath(path, dir):
-                if recursive:
-                    return perm in operm
-                if path == dir or (
-                    os.path.dirname(path) == dir and not os.path.isdir(path)
-                ):
-                    return perm in operm
-
-        return perm in self.user_table[username]["perm"]
+        pass
 
     def get_perms(self, username):
-        """Return current user permissions."""
-        return self.user_table[username]["perm"]
+        pass
 
     def get_msg_login(self, username):
-        """Return the user's login message."""
-        return self.user_table[username]["msg_login"]
+        pass
 
     def get_msg_quit(self, username):
-        """Return the user's quitting message."""
-        try:
-            return self.user_table[username]["msg_quit"]
-        except KeyError:
-            return "Goodbye."
+        pass
 
     def _check_permissions(self, username, perm):
         warned = 0
@@ -242,35 +153,16 @@ class DummyAuthorizer:
                 warned = 1
 
     def _issubpath(self, a, b):
-        """Return True if a is a sub-path of b or if the paths are equal."""
-        p1 = a.rstrip(os.sep).split(os.sep)
-        p2 = b.rstrip(os.sep).split(os.sep)
-        return p1[: len(p2)] == p2
+        pass
 
 
 def replace_anonymous(callable):
-    """A decorator to replace anonymous user string passed to authorizer
-    methods as first argument with the actual user used to handle
-    anonymous sessions.
-    """
-
-    def wrapper(self, username, *args, **kwargs):
-        if username == "anonymous":
-            username = self.anonymous_user or username
-        return callable(self, username, *args, **kwargs)
-
-    return wrapper
+    pass
 
 
-# ===================================================================
-# --- platform specific authorizers
-# ===================================================================
 
 
 class _Base:
-    """Methods common to both Unix and Windows authorizers.
-    Not supposed to be used directly.
-    """
 
     msg_no_such_user = "Authentication failed."
     msg_wrong_password = "Authentication failed."
@@ -311,62 +203,12 @@ class _Base:
         msg_login=None,
         msg_quit=None,
     ):
-        """Overrides the options specified in the class constructor
-        for a specific user.
-        """
-        if (
-            not password
-            and not homedir
-            and not perm
-            and not msg_login
-            and not msg_quit
-        ):
-            raise AuthorizerError(
-                "at least one keyword argument must be specified"
-            )
-        if self.allowed_users and username not in self.allowed_users:
-            raise AuthorizerError(f"{username} is not an allowed user")
-        if self.rejected_users and username in self.rejected_users:
-            raise AuthorizerError(f"{username} is not an allowed user")
-        if username == "anonymous" and password:
-            raise AuthorizerError("can't assign password to anonymous user")
-        if not self.has_user(username):
-            raise AuthorizerError(f"no such user {username}")
+        pass
 
-        if username in self._dummy_authorizer.user_table:
-            # re-set parameters
-            del self._dummy_authorizer.user_table[username]
-        self._dummy_authorizer.add_user(
-            username,
-            password or "",
-            homedir or os.getcwd(),
-            perm or "",
-            msg_login or "",
-            msg_quit or "",
-        )
-        if homedir is None:
-            self._dummy_authorizer.user_table[username]["home"] = ""
 
-    def get_msg_login(self, username):
-        return self._get_key(username, "msg_login") or self.msg_login
 
-    def get_msg_quit(self, username):
-        return self._get_key(username, "msg_quit") or self.msg_quit
 
-    def get_perms(self, username):
-        overridden_perms = self._get_key(username, "perm")
-        if overridden_perms:
-            return overridden_perms
-        if username == "anonymous":
-            return "elr"
-        return self.global_perm
 
-    def has_perm(self, username, perm, path=None):
-        return perm in self.get_perms(username)
-
-    def _get_key(self, username, key):
-        if self._dummy_authorizer.has_user(username):
-            return self._dummy_authorizer.user_table[username][key]
 
     def _is_rejected_user(self, username):
         """Return True if the user has been black listed via
@@ -377,9 +219,6 @@ class _Base:
         return bool(self.rejected_users and username in self.rejected_users)
 
 
-# ===================================================================
-# --- UNIX
-# ===================================================================
 
 try:
     with warnings.catch_warnings():
@@ -392,16 +231,10 @@ except ImportError:
 else:
     __all__ += ["BaseUnixAuthorizer", "UnixAuthorizer"]
 
-    # the uid/gid the server runs under
     PROCESS_UID = os.getuid()
     PROCESS_GID = os.getgid()
 
     class BaseUnixAuthorizer:
-        """An authorizer compatible with Unix user account and password
-        database.
-        This class should not be used directly unless for subclassing.
-        Use higher-level UnixAuthorizer class instead.
-        """
 
         def __init__(self, anonymous_user=None):
             if os.geteuid() != 0 or not spwd.getspall():
@@ -416,42 +249,16 @@ else:
                         f"no such user {anonymous_user}"
                     ) from err
 
-        # --- overridden / private API
 
         def validate_authentication(self, username, password, handler):
-            """Authenticates against shadow password db; raises
-            AuthenticationFailed in case of failed authentication.
-            """
-            if username == "anonymous":
-                if self.anonymous_user is None:
-                    raise AuthenticationFailed(self.msg_anon_not_allowed)
-            else:
-                try:
-                    pw1 = spwd.getspnam(username).sp_pwd
-                    pw2 = crypt.crypt(password, pw1)
-                except KeyError as err:  # no such username
-                    raise AuthenticationFailed(self.msg_no_such_user) from err
-                else:
-                    if pw1 != pw2:
-                        raise AuthenticationFailed(self.msg_wrong_password)
+            pass
 
         @replace_anonymous
         def impersonate_user(self, username, password):
-            """Change process effective user/group ids to reflect
-            logged in user.
-            """
-            try:
-                pwdstruct = pwd.getpwnam(username)
-            except KeyError as err:
-                raise AuthorizerError(self.msg_no_such_user) from err
-            else:
-                os.setegid(pwdstruct.pw_gid)
-                os.seteuid(pwdstruct.pw_uid)
+            pass
 
         def terminate_impersonation(self, username):
-            """Revert process effective user/group IDs."""
-            os.setegid(PROCESS_GID)
-            os.seteuid(PROCESS_UID)
+            pass
 
         @replace_anonymous
         def has_user(self, username):
@@ -463,51 +270,19 @@ else:
 
         @replace_anonymous
         def get_home_dir(self, username):
-            """Return user home directory."""
-            try:
-                return pwd.getpwnam(username).pw_dir
-            except KeyError as err:
-                raise AuthorizerError(self.msg_no_such_user) from err
+            pass
 
         @staticmethod
         def _get_system_users():
             """Return all users defined on the UNIX system."""
             return [entry.pw_name for entry in pwd.getpwall()]
 
-        def get_msg_login(self, username):
-            return "Login successful."
 
-        def get_msg_quit(self, username):
-            return "Goodbye."
 
-        def get_perms(self, username):
-            return "elradfmwMT"
 
-        def has_perm(self, username, perm, path=None):
-            return perm in self.get_perms(username)
 
     class UnixAuthorizer(_Base, BaseUnixAuthorizer):
-        """A wrapper on top of BaseUnixAuthorizer providing options
-        to specify what users should be allowed to login, per-user
-        options, etc.
 
-        Example usages:
-
-         >>> from pyftpdlib.authorizers import UnixAuthorizer
-         >>> # accept all except root
-         >>> auth = UnixAuthorizer(rejected_users=["root"])
-         >>>
-         >>> # accept some users only
-         >>> auth = UnixAuthorizer(allowed_users=["matt", "jay"])
-         >>>
-         >>> # accept everybody and don't care if they have not a valid shell
-         >>> auth = UnixAuthorizer(require_valid_shell=False)
-         >>>
-         >>> # set specific options for a user
-         >>> auth.override_user("matt", password="foo", perm="elr")
-        """
-
-        # --- public API
 
         def __init__(
             self,
@@ -586,38 +361,9 @@ else:
             msg_login=None,
             msg_quit=None,
         ):
-            """Overrides the options specified in the class constructor
-            for a specific user.
-            """
-            if self.require_valid_shell and username != "anonymous":
-                if not self._has_valid_shell(username):
-                    raise AuthorizerError(self.msg_invalid_shell % username)
-            _Base.override_user(
-                self, username, password, homedir, perm, msg_login, msg_quit
-            )
+            pass
 
-        # --- overridden / private API
 
-        def validate_authentication(self, username, password, handler):
-            if username == "anonymous":
-                if self.anonymous_user is None:
-                    raise AuthenticationFailed(self.msg_anon_not_allowed)
-                return
-            if self._is_rejected_user(username):
-                raise AuthenticationFailed(self.msg_rejected_user % username)
-            overridden_password = self._get_key(username, "pwd")
-            if overridden_password:
-                if overridden_password != password:
-                    raise AuthenticationFailed(self.msg_wrong_password)
-            else:
-                BaseUnixAuthorizer.validate_authentication(
-                    self, username, password, handler
-                )
-            if self.require_valid_shell and username != "anonymous":
-                if not self._has_valid_shell(username):
-                    raise AuthenticationFailed(
-                        self.msg_invalid_shell % username
-                    )
 
         @replace_anonymous
         def has_user(self, username):
@@ -625,42 +371,13 @@ else:
                 return False
             return username in self._get_system_users()
 
-        @replace_anonymous
-        def get_home_dir(self, username):
-            overridden_home = self._get_key(username, "home")
-            if overridden_home:
-                return overridden_home
-            return BaseUnixAuthorizer.get_home_dir(self, username)
 
         @staticmethod
         def _has_valid_shell(username):
-            """Return True if the user has a valid shell binary listed
-            in /etc/shells. If /etc/shells can't be found return True.
-            """
-            try:
-                file = open("/etc/shells")
-            except FileNotFoundError:
-                return True
-            else:
-                with file:
-                    try:
-                        shell = pwd.getpwnam(username).pw_shell
-                    except KeyError:  # invalid user
-                        return False
-                    for line in file:
-                        if line.startswith("#"):
-                            continue
-                        line = line.strip()
-                        if line == shell:
-                            return True
-                    return False
+            pass
 
 
-# ===================================================================
-# --- Windows
-# ===================================================================
 
-# Note: requires pywin32 extension
 try:
     import pywintypes
     import win32api
@@ -675,14 +392,8 @@ else:  # pragma: no cover
     __all__ += ["BaseWindowsAuthorizer", "WindowsAuthorizer"]
 
     class BaseWindowsAuthorizer:
-        """An authorizer compatible with Windows user account and
-        password database.
-        This class should not be used directly unless for subclassing.
-        Use higher-level WinowsAuthorizer class instead.
-        """
 
         def __init__(self, anonymous_user=None, anonymous_password=None):
-            # actually try to impersonate the user
             self.anonymous_user = anonymous_user
             self.anonymous_password = anonymous_password
             if self.anonymous_user is not None:
@@ -691,38 +402,13 @@ else:  # pragma: no cover
                 )
                 self.terminate_impersonation(None)
 
-        def validate_authentication(self, username, password, handler):
-            if username == "anonymous":
-                if self.anonymous_user is None:
-                    raise AuthenticationFailed(self.msg_anon_not_allowed)
-                return
-            try:
-                win32security.LogonUser(
-                    username,
-                    None,
-                    password,
-                    win32con.LOGON32_LOGON_INTERACTIVE,
-                    win32con.LOGON32_PROVIDER_DEFAULT,
-                )
-            except pywintypes.error as err:
-                raise AuthenticationFailed(self.msg_wrong_password) from err
 
         @replace_anonymous
         def impersonate_user(self, username, password):
-            """Impersonate the security context of another user."""
-            handler = win32security.LogonUser(
-                username,
-                None,
-                password,
-                win32con.LOGON32_LOGON_INTERACTIVE,
-                win32con.LOGON32_PROVIDER_DEFAULT,
-            )
-            win32security.ImpersonateLoggedOnUser(handler)
-            handler.Close()
+            pass
 
         def terminate_impersonation(self, username):
-            """Terminate the impersonation of another user."""
-            win32security.RevertToSelf()
+            pass
 
         @replace_anonymous
         def has_user(self, username):
@@ -730,67 +416,21 @@ else:  # pragma: no cover
 
         @replace_anonymous
         def get_home_dir(self, username):
-            """Return the user's profile directory, the closest thing
-            to a user home directory we have on Windows.
-            """
-            try:
-                sid = win32security.ConvertSidToStringSid(
-                    win32security.LookupAccountName(None, username)[0]
-                )
-            except pywintypes.error as err:
-                raise AuthorizerError(err) from err
-            path = r"SOFTWARE\Microsoft\Windows NT"
-            path += r"\CurrentVersion\ProfileList" + "\\" + sid
-            try:
-                key = winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, path)
-            except OSError as err:
-                raise AuthorizerError(
-                    f"No profile directory defined for user {username}"
-                ) from err
-            value = winreg.QueryValueEx(key, "ProfileImagePath")[0]
-            home = win32api.ExpandEnvironmentStrings(value)
-            return home
+            pass
 
         @classmethod
         def _get_system_users(cls):
             """Return all users defined on the Windows system."""
-            # XXX - Does Windows allow usernames with chars outside of
-            # ASCII set? In that case we need to convert this to unicode.
             return [
                 entry["name"] for entry in win32net.NetUserEnum(None, 0)[0]
             ]
 
-        def get_msg_login(self, username):
-            return "Login successful."
 
-        def get_msg_quit(self, username):
-            return "Goodbye."
 
-        def get_perms(self, username):
-            return "elradfmwMT"
 
-        def has_perm(self, username, perm, path=None):
-            return perm in self.get_perms(username)
 
     class WindowsAuthorizer(_Base, BaseWindowsAuthorizer):
-        """A wrapper on top of BaseWindowsAuthorizer providing options
-        to specify what users should be allowed to login, per-user
-        options, etc.
 
-        Example usages:
-
-         >>> from pyftpdlib.authorizers import WindowsAuthorizer
-         >>> # accept all except Administrator
-         >>> auth = WindowsAuthorizer(rejected_users=["Administrator"])
-         >>>
-         >>> # accept some users only
-         >>> auth = WindowsAuthorizer(allowed_users=["matt", "jay"])
-         >>>
-         >>> # set specific options for a user
-         >>> auth.override_user("matt", password="foo", perm="elr")
-        """
-
-        # --- public API
 
         def __init__(
             self,
@@ -850,7 +490,6 @@ else:  # pragma: no cover
             self._dummy_authorizer = DummyAuthorizer()
             self._dummy_authorizer._check_permissions("", global_perm)
             _Base.__init__(self)
-            # actually try to impersonate the user
             if self.anonymous_user is not None:
                 self.impersonate_user(
                     self.anonymous_user, self.anonymous_password
@@ -866,43 +505,14 @@ else:  # pragma: no cover
             msg_login=None,
             msg_quit=None,
         ):
-            """Overrides the options specified in the class constructor
-            for a specific user.
-            """
-            _Base.override_user(
-                self, username, password, homedir, perm, msg_login, msg_quit
-            )
+            pass
 
-        # --- overridden / private API
 
         def validate_authentication(self, username, password, handler):
-            """Authenticates against Windows user database; return
-            True on success.
-            """
-            if username == "anonymous":
-                if self.anonymous_user is None:
-                    raise AuthenticationFailed(self.msg_anon_not_allowed)
-                return
-            if self.allowed_users and username not in self.allowed_users:
-                raise AuthenticationFailed(self.msg_rejected_user % username)
-            if self.rejected_users and username in self.rejected_users:
-                raise AuthenticationFailed(self.msg_rejected_user % username)
-
-            overridden_password = self._get_key(username, "pwd")
-            if overridden_password:
-                if overridden_password != password:
-                    raise AuthenticationFailed(self.msg_wrong_password)
-            else:
-                BaseWindowsAuthorizer.validate_authentication(
-                    self, username, password, handler
-                )
+            pass
 
         def impersonate_user(self, username, password):
-            """Impersonate the security context of another user."""
-            if username == "anonymous":
-                username = self.anonymous_user or ""
-                password = self.anonymous_password or ""
-            BaseWindowsAuthorizer.impersonate_user(self, username, password)
+            pass
 
         @replace_anonymous
         def has_user(self, username):
@@ -910,11 +520,3 @@ else:  # pragma: no cover
                 return False
             return username in self._get_system_users()
 
-        @replace_anonymous
-        def get_home_dir(self, username):
-            overridden_home = self._get_key(username, "home")
-            if overridden_home:
-                home = overridden_home
-            else:
-                home = BaseWindowsAuthorizer.get_home_dir(self, username)
-            return home

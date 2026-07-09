@@ -1,12 +1,4 @@
-# Copyright (C) 2007 Giampaolo Rodola' <g.rodola@gmail.com>.
-# Use of this source code is governed by MIT license that can be
-# found in the LICENSE file.
 
-"""
-Start a standalone anonymous FTP server from the command line:
-
-$ python3 -m pyftpdlib
-"""
 
 import argparse
 import codecs
@@ -32,89 +24,21 @@ DEFAULT_PORT = 2121
 
 
 class ColorHelpFormatter(argparse.HelpFormatter):
-    def start_section(self, heading):  # titles / groups
-        heading = f"{hilite(heading.capitalize(), 'orange')}"
-        super().start_section(heading)
+    pass
 
-    def _format_action_invocation(self, action):
-        # colorize the flag part (e.g. "-i, --interface")
-        if not action.option_strings:
-            default = self._metavar_formatter(action, action.dest)(1)[0]
-            return f"{hilite(default, 'white')}"
-
-        parts = []
-        for option in action.option_strings:
-            parts.append(f"{hilite(option, 'lightblue')}")
-
-        if action.nargs != 0:
-            metavar = self._format_args(
-                action, self._get_default_metavar_for_optional(action)
-            )
-            parts[-1] += " " + f"{hilite(metavar, 'green')}"
-
-        return ", ".join(parts)
+    pass
 
 
-def parse_encoding(value):
-    try:
-        codecs.lookup(value)
-    except LookupError:
-        raise argparse.ArgumentTypeError(
-            f"unknown encoding: {value!r}"
-        ) from None
-    return value
+pass
 
 
-def parse_port_range(value):
-    try:
-        start, stop = value.split("-")
-        start, stop = int(start), int(stop)
-    except ValueError:
-        raise argparse.ArgumentTypeError(
-            f"invalid port range: {value!r} (expected FROM-TO)"
-        ) from None
-    if not (1 <= start <= 65535 and 1 <= stop <= 65535):
-        raise argparse.ArgumentTypeError(
-            "port numbers must be between 1 and 65535"
-        )
-    if start >= stop:
-        raise argparse.ArgumentTypeError(
-            f"start port must be <= stop port (got {start}-{stop})"
-        )
-    return list(range(start, stop + 1))
+pass
 
 
-def parse_concurrency(value):
-    mapping = {
-        "async": (servers.FTPServer, 1),
-        "multi-thread": (servers.ThreadedFTPServer, 1),
-    }
-
-    if hasattr(servers, "MultiprocessFTPServer"):
-        mapping["multi-proc"] = (servers.MultiprocessFTPServer, 1)
-
-    if os.name == "posix":
-        mapping["pre-fork"] = (servers.FTPServer, cpu_count())
-        if cpu_count() == 1:
-            warnings.warn(
-                "ignoring 'pre-fork' concurrency model: there's only 1 CPU",
-                stacklevel=2,
-            )
-
-    if value not in mapping:
-        raise argparse.ArgumentTypeError(
-            f"invalid concurrency {value!r}; choose between: "
-            f"{', '.join([repr(x) for x in mapping])}"
-        )
-
-    server_class, ncpus = mapping[value]
-    return (server_class, ncpus)
+pass
 
 
-def parse_file_path(value):
-    if not os.path.isfile(value):
-        raise argparse.ArgumentTypeError(f"file {value!r} does not exist")
-    return value
+pass
 
 
 def parse_args(args=None):
@@ -129,7 +53,6 @@ def parse_args(args=None):
         ),
     )
 
-    # --- most important opts
 
     group_main = parser.add_argument_group("Main options")
     group_main.add_argument(
@@ -215,7 +138,6 @@ def parse_args(args=None):
         ),
     )
 
-    # --- TLS opts
 
     group_tls = parser.add_argument_group("TLS options")
     group_tls.add_argument(
@@ -252,7 +174,6 @@ def parse_args(args=None):
         help="impose TLS for the data connection",
     )
 
-    # --- less important opts
 
     group_misc = parser.add_argument_group("Other options")
     group_misc.add_argument(
@@ -349,9 +270,6 @@ def main(args=None):
     if opts.debug:
         config_logging(level=logging.DEBUG)
 
-    # On recent Windows versions, if address is not specified and IPv6
-    # is installed the socket will listen on IPv6 by default; in this
-    # case we force IPv4 instead.
     if os.name in ("nt", "ce") and not opts.interface:
         opts.interface = "0.0.0.0"
 
@@ -368,7 +286,6 @@ def main(args=None):
     else:
         authorizer.add_anonymous(opts.directory, perm=perm)
 
-    # FTP or FTPS?
     if opts.tls:
         if TLS_FTPHandler is None:
             raise argparse.ArgumentTypeError("PyOpenSSL not installed")
@@ -390,7 +307,6 @@ def main(args=None):
             )
         handler = FTPHandler
 
-    # Configure handler.
     handler.authorizer = authorizer
     handler.masquerade_address = opts.nat_address
     handler.passive_ports = opts.range
@@ -405,14 +321,11 @@ def main(args=None):
     if hasattr(os, "sendfile"):
         handler.use_sendfile = not opts.disable_sendfile
 
-    # Configure server / acceptor.
     server_class, ncpus = opts.concurrency
     server = server_class((opts.interface, opts.port), handler)
     server.max_cons = opts.max_cons
     server.max_cons_per_ip = opts.max_cons_per_ip
 
-    # On Windows specify a timeout for the underlying select() so
-    # that the server can be interrupted with CTRL + C.
     timeout = 2 if os.name == "nt" else None
 
     try:

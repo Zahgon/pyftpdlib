@@ -1,37 +1,4 @@
-# Copyright (C) 2007 Giampaolo Rodola' <g.rodola@gmail.com>.
-# Use of this source code is governed by MIT license that can be
-# found in the LICENSE file.
 
-"""
-This module contains the main FTPServer class which listens on a
-host:port and dispatches the incoming connections to a handler.
-The concurrency is handled asynchronously by the main process thread,
-meaning the handler cannot block otherwise the whole server will hang.
-
-Other than that we have 2 subclasses changing the asynchronous concurrency
-model using multiple threads or processes.
-
-You might be interested in these in case your code contains blocking
-parts which cannot be adapted to the base async model or if the
-underlying filesystem is particularly slow, see:
-
-https://github.com/giampaolo/pyftpdlib/issues/197
-https://github.com/giampaolo/pyftpdlib/issues/212
-
-Two classes are provided:
-
- - ThreadingFTPServer
- - MultiprocessFTPServer
-
-...spawning a new thread or process every time a client connects.
-
-The main thread will be async-based and be used only to accept new
-connections.
-Every time a new connection comes in that will be dispatched to a
-separate thread/process which internally will run its own IO loop.
-This way the handler handling that connections will be free to block
-without hanging the whole FTP server.
-"""
 
 import errno
 import os
@@ -55,31 +22,9 @@ __all__ = ["FTPServer", "ThreadedFTPServer"]
 _BSD = "bsd" in sys.platform
 
 
-# ===================================================================
-# --- base class
-# ===================================================================
 
 
 class FTPServer(Acceptor):
-    """Creates a socket listening on <address>, dispatching the requests
-    to a <handler> (typically FTPHandler class).
-
-    Depending on the type of address specified IPv4 or IPv6 connections
-    (or both, depending from the underlying system) will be accepted.
-
-    All relevant session information is stored in class attributes
-    described below.
-
-     - (int) max_cons:
-        number of maximum simultaneous connections accepted (defaults
-        to 512). Can be set to 0 for unlimited but it is recommended
-        to always have a limit to avoid running out of file descriptors
-        (DoS).
-
-     - (int) max_cons_per_ip:
-        number of maximum connections accepted for the same IP address
-        (defaults to 0 == unlimited).
-    """
 
     max_cons = 512
     max_cons_per_ip = 0
@@ -105,8 +50,6 @@ class FTPServer(Acceptor):
         self.handler = handler
         self.backlog = backlog
         self.ip_map = []
-        # in case of FTPS class not properly configured we want errors
-        # to be raised here rather than later, when client connects
         if hasattr(handler, "get_ssl_context"):
             handler.get_ssl_context()
         if callable(getattr(address_or_socket, "listen", None)):
@@ -125,18 +68,13 @@ class FTPServer(Acceptor):
 
     @property
     def address(self):
-        """The address this server is listening on as a (ip, port) tuple."""
-        return self.socket.getsockname()[:2]
+        pass
 
     def _map_len(self):
         return len(self.ioloop.socket_map)
 
     def _accept_new_cons(self):
-        """Return True if the server is willing to accept new connections."""
-        if not self.max_cons:
-            return True
-        else:
-            return self._map_len() <= self.max_cons
+        pass
 
     def _log_start(self, prefork=False):
         def get_fqname(obj):
@@ -149,9 +87,6 @@ class FTPServer(Acceptor):
                     return str(obj)
 
         if not is_logging_configured():
-            # If we get to this point it means the user hasn't
-            # configured any logger. We want logging to be on
-            # by default (stderr).
             config_logging(prefix=PREFIX_MPROC if prefork else PREFIX)
 
         if self.handler.passive_ports:
@@ -267,60 +202,10 @@ class FTPServer(Acceptor):
             self.ioloop.loop(timeout, blocking)
 
     def handle_accepted(self, sock, addr):
-        """Called when remote client initiates a connection."""
-        handler = None
-        ip = None
-        try:
-            handler = self.handler(sock, self, ioloop=self.ioloop)
-            if not handler.connected:
-                return
-
-            ip = addr[0]
-            self.ip_map.append(ip)
-
-            # For performance and security reasons we should always set a
-            # limit for the number of file descriptors that socket_map
-            # should contain.  When we're running out of such limit we'll
-            # use the last available channel for sending a 421 response
-            # to the client before disconnecting it.
-            if not self._accept_new_cons():
-                handler.handle_max_cons()
-                return
-
-            # accept only a limited number of connections from the same
-            # source address.
-            if self.max_cons_per_ip:
-                if self.ip_map.count(ip) > self.max_cons_per_ip:
-                    handler.handle_max_cons_per_ip()
-                    return
-
-            try:
-                handler.handle()
-            except Exception:
-                handler.handle_error()
-            else:
-                return handler
-        except Exception:
-            # This is supposed to be an application bug that should
-            # be fixed. We do not want to tear down the server though
-            # (DoS). We just log the exception, hoping that someone
-            # will eventually file a bug. References:
-            # - https://github.com/giampaolo/pyftpdlib/issues/143
-            # - https://github.com/giampaolo/pyftpdlib/issues/166
-            # - https://groups.google.com/forum/#!topic/pyftpdlib/h7pPybzAx14
-            logger.error(traceback.format_exc())
-            if handler is not None:
-                handler.close()
-            elif ip is not None and ip in self.ip_map:
-                self.ip_map.remove(ip)
+        pass
 
     def handle_error(self):
-        """Called to handle any uncaught exceptions."""
-        try:
-            raise  # noqa: PLE0704
-        except Exception:
-            logger.error(traceback.format_exc())
-        self.close()
+        pass
 
     def close_all(self):
         """Stop serving and also disconnects all currently connected
@@ -329,20 +214,11 @@ class FTPServer(Acceptor):
         return self.ioloop.close()
 
 
-# ===================================================================
-# --- extra implementations
-# ===================================================================
 
 
 class _SpawnerBase(FTPServer):
-    """Base class shared by multiple threads/process dispatcher.
-    Not supposed to be used.
-    """
 
-    # How many seconds to wait when join()ing parent's threads
-    # or processes.
     join_timeout = 5
-    # How often thread/process finished tasks should be cleaned up.
     refresh_interval = 5
     _lock = None
     _exit = None
@@ -363,10 +239,6 @@ class _SpawnerBase(FTPServer):
 
     def _map_len(self):
         if len(self._active_tasks) >= self.max_cons:
-            # Since refresh()ing is a potentially expensive operation
-            # (O(N)) do it only if we're exceeding max connections
-            # limit. Other than in here, tasks are refreshed every 10
-            # seconds anyway.
             self._refresh_tasks()
         return len(self._active_tasks)
 
@@ -390,103 +262,8 @@ class _SpawnerBase(FTPServer):
                 self._active_tasks = new
 
     def _loop(self, handler):
-        """Serve handler's IO loop in a separate thread or process."""
-        with self.ioloop.factory() as ioloop:
-            handler.ioloop = ioloop
-            try:
-                handler.add_channel()
-            except OSError as err:
-                if err.errno == errno.EBADF:
-                    # we might get here in case the other end quickly
-                    # disconnected (see test_quick_connect())
-                    debug(
-                        "call: %s._loop(); add_channel() returned EBADF", self
-                    )
-                    return
-                else:
-                    raise
+        pass
 
-            # Here we localize variable access to minimize overhead.
-            poll = ioloop.poll
-            sched_poll = ioloop.sched.poll
-            poll_timeout = getattr(self, "poll_timeout", None)
-            soonest_timeout = poll_timeout
-
-            while (
-                ioloop.socket_map or ioloop.sched._tasks
-            ) and not self._exit.is_set():
-                try:
-                    if ioloop.socket_map:
-                        poll(timeout=soonest_timeout)
-                    if ioloop.sched._tasks:
-                        soonest_timeout = sched_poll()
-                        # Handle the case where socket_map is empty but some
-                        # cancelled scheduled calls are still around causing
-                        # this while loop to hog CPU resources.
-                        # In theory this should never happen as all the sched
-                        # functions are supposed to be cancel()ed on close()
-                        # but by using threads we can incur into
-                        # synchronization issues such as this one.
-                        # https://github.com/giampaolo/pyftpdlib/issues/245
-                        if not ioloop.socket_map:
-                            # get rid of cancel()led calls
-                            ioloop.sched.reheapify()
-                            soonest_timeout = sched_poll()
-                            if soonest_timeout:
-                                time.sleep(min(soonest_timeout, 1))
-                    else:
-                        soonest_timeout = None
-                except (KeyboardInterrupt, SystemExit):
-                    # note: these two exceptions are raised in all sub
-                    # processes
-                    self._exit.set()
-                except OSError as err:
-                    # on Windows we can get WSAENOTSOCK if the client
-                    # rapidly connect and disconnects
-                    if os.name == "nt" and err.winerror == 10038:
-                        for fd in list(ioloop.socket_map.keys()):
-                            try:
-                                select.select([fd], [], [], 0)
-                            except OSError:
-                                try:
-                                    logger.info(
-                                        "discarding broken socket %r",
-                                        ioloop.socket_map[fd],
-                                    )
-                                    del ioloop.socket_map[fd]
-                                except KeyError:
-                                    # dict changed during iteration
-                                    pass
-                    else:
-                        raise
-                else:
-                    if poll_timeout:
-                        if (
-                            soonest_timeout is None
-                            or soonest_timeout > poll_timeout
-                        ):
-                            soonest_timeout = poll_timeout
-
-    def handle_accepted(self, sock, addr):
-        handler = FTPServer.handle_accepted(self, sock, addr)
-        if handler is not None:
-            # unregister the handler from the main IOLoop used by the
-            # main thread to accept connections
-            self.ioloop.unregister(handler._fileno)
-
-            t = self._start_task(
-                target=self._loop, args=(handler,), name="ftpd"
-            )
-            t.name = repr(addr)
-            t.start()
-
-            # it is a different process so free resources here
-            if hasattr(t, "pid"):
-                handler.close()
-
-            with self._lock:
-                # add the new task
-                self._active_tasks.append(t)
 
     def _log_start(self):
         FTPServer._log_start(self)
@@ -518,9 +295,6 @@ class _SpawnerBase(FTPServer):
                 if not _BSD:
                     t.terminate()
                 else:
-                    # XXX - On FreeBSD using SIGTERM doesn't work
-                    # as the process hangs on kqueue.control() or
-                    # select.select(). Use SIGKILL instead.
                     os.kill(t.pid, signal.SIGKILL)
             except ProcessLookupError:
                 pass
@@ -535,8 +309,6 @@ class _SpawnerBase(FTPServer):
 
     def close_all(self):
         self._active_tasks_idler.cancel()
-        # this must be set after getting active tasks as it causes
-        # thread objects to get out of the list too soon
         self._exit.set()
 
         with self._lock:
@@ -550,18 +322,11 @@ class _SpawnerBase(FTPServer):
 
 
 class ThreadedFTPServer(_SpawnerBase):
-    """A modified version of base FTPServer class which spawns a
-    thread every time a new connection is established.
-    """
 
-    # The timeout passed to thread's IOLoop.poll() call on every
-    # loop. Necessary since threads ignore KeyboardInterrupt.
     poll_timeout = 1.0
     _lock = threading.Lock()
     _exit = threading.Event()
 
-    def _start_task(self, *args, **kwargs):
-        return threading.Thread(*args, **kwargs)
 
 
 if os.name == "posix":
@@ -570,25 +335,16 @@ if os.name == "posix":
 
         multiprocessing.Lock()
     except Exception:
-        # see https://github.com/giampaolo/pyftpdlib/issues/496
         pass
     else:
         __all__ += ["MultiprocessFTPServer"]
 
         class MultiprocessFTPServer(_SpawnerBase):
-            """A modified version of base FTPServer class which spawns a
-            process every time a new connection is established.
-            """
 
             _lock = multiprocessing.Lock()
             _exit = multiprocessing.Event()
-            # Python 3.14 changed the non-macOS POSIX default to forkserver
-            # but the code in this module does not work with it
-            # See https://github.com/python/cpython/issues/125714
             if multiprocessing.get_start_method() == "forkserver":
                 _mp_context = multiprocessing.get_context(method="fork")
             else:
                 _mp_context = multiprocessing.get_context()
 
-            def _start_task(self, *args, **kwargs):
-                return self._mp_context.Process(*args, **kwargs)

@@ -1,8 +1,4 @@
-# Copyright (C) 2007 Giampaolo Rodola' <g.rodola@gmail.com>.
-# Use of this source code is governed by MIT license that can be
-# found in the LICENSE file.
 
-"""Process utils."""
 
 import os
 import random
@@ -37,9 +33,6 @@ def cpu_count():
 
 def _reseed_random():
 
-    # If os.urandom is available, this method does the same thing as
-    # random.seed.  If os.urandom is not available, we mix in the pid in
-    # addition to a timestamp.
     try:
         seed = int(hexlify(os.urandom(16)), 16)
     except NotImplementedError:
@@ -74,7 +67,6 @@ def fork_processes(number, max_restarts=100):
     def start_child(i):
         pid = os.fork()
         if pid == 0:
-            # child process
             _reseed_random()
             global _task_id
             _task_id = i
@@ -119,8 +111,4 @@ def fork_processes(number, max_restarts=100):
         new_id = start_child(id)
         if new_id is not None:
             return new_id
-    # All child processes exited cleanly, so exit the master process
-    # instead of just returning to right after the call to
-    # fork_processes (which will probably just start up another IOLoop
-    # unless the caller checks the return value).
     sys.exit(0)
